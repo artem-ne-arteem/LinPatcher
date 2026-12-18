@@ -1,0 +1,39 @@
+name: Unsigned IPA
+on:
+  push:
+    paths:
+      - 'App/**'
+      - 'project.yml'
+      - '.github/workflows/ipa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate project
+        run: |
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Build for iOS devices
+        run: |
+          xcodebuild -project LinPatcher.xcodeproj -scheme LinPatcher -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package and verify unsigned IPA
+        run: |
+          mkdir -p build/package/Payload
+          ditto build/Build/Products/Release-iphoneos/LinPatcher.app build/package/Payload/LinPatcher.app
+          cd build/package
+          app=Payload/LinPatcher.app
+          test -x "$app/LinPatcher"
+          test ! -e "$app/embedded.mobileprovision"
+          test ! -e "$app/_CodeSignature"
+          if codesign -dv "$app" 2>/dev/null; then echo "Unexpected executable signature"; exit 1; fi
+          ditto -c -k --keepParent Payload ../LinPatcher-unsigned.ipa
+          unzip -t ../LinPatcher-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LinPatcher-unsigned
+          path: build/LinPatcher-unsigned.ipa
+          if-no-files-found: error
